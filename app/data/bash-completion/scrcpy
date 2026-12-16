@@ -11,6 +11,7 @@ _scrcpy() {
         --audio-encoder=
         --audio-source=
         --audio-output-buffer=
+        --audio-output-device=
         -b --video-bit-rate=
         --background-color=
         --camera-ar=
@@ -41,6 +42,11 @@ _scrcpy() {
         --keyboard=
         --kill-adb-on-close
         --legacy-paste
+        --lens-correction
+        --lens-cx=
+        --lens-cy=
+        --lens-k1=
+        --lens-k2=
         --list-apps
         --list-camera-sizes
         --list-cameras
@@ -94,6 +100,9 @@ _scrcpy() {
         --shortcut-mod=
         --start-app=
         -t --show-touches
+        --syphon
+        --syphon-only
+        --syphon-view=
         --tcpip
         --tcpip=
         --time-limit=
@@ -217,6 +226,7 @@ _scrcpy() {
         |--audio-codec-options \
         |--audio-encoder \
         |--audio-output-buffer \
+        |--audio-output-device \
         |--background-color \
         |--camera-ar \
         |--camera-id \
@@ -233,6 +243,7 @@ _scrcpy() {
         |--push-target \
         |--rotation \
         |--screen-off-timeout \
+        |--syphon-view \
         |--tunnel-host \
         |--tunnel-port \
         |--v4l2-buffer \

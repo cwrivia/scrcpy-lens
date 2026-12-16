@@ -62,7 +62,8 @@ The capture frame rate can be limited:
 scrcpy --max-fps=15
 ```
 
-The actual capture frame rate may be printed to the console:
+To print display FPS, skipped frames and average main-thread render and
+present time (including any wait in SDL):
 
 ```bash
 scrcpy --print-fps
@@ -244,6 +245,16 @@ Cropping is performed before `--capture-orientation` and `--angle`.
 For display mirroring, `--max-size` is applied after cropping. For camera,
 `--max-size` is applied first (because it selects the source size rather than
 resizing the content).
+
+
+## Lens correction
+
+For VR mirroring, [GPU lens correction](lens-correction.md) can be applied to
+the decoded frame after capture-side cropping and rotation. It requires
+`--no-control` and leaves scrcpy's built-in recordings unchanged.
+On macOS, use [Syphon output](lens-correction.md#1080p-syphon-output-for-obs-on-macos)
+to capture the corrected video in OBS. Use `--syphon` with a resizable
+preview or `--syphon-only` without a visible window.
 
 
 ## Display

@@ -92,6 +92,12 @@ Do not change this setting unless you have a good reason.
 Default is 10.
 
 .TP
+.BI "\-\-audio\-output\-device " name
+Select the audio playback device by its exact SDL name or use
+\fBdefault\fR for the system output. If a named device is missing, playback
+fails without switching to the system speakers.
+
+.TP
 .BI "\-b, \-\-video\-bit\-rate " value
 Encode the video at the given bit rate, expressed in bits/s. Unit suffixes are supported: '\fBK\fR' (x1000) and '\fBM\fR' (x1000000).
 
@@ -287,6 +293,31 @@ Kill adb when scrcpy terminates.
 Inject computer clipboard text as a sequence of key events on Ctrl+v (like MOD+Shift+v).
 
 This is a workaround for some devices not behaving as expected when setting the device clipboard programmatically.
+
+.TP
+.B \-\-lens\-correction
+Apply GPU radial lens correction to video playback only (disabled by default).
+Requires \fB\-\-no\-control\fR. Recordings are unaffected.
+
+.TP
+.BI "\-\-lens\-cx " value
+Normalized horizontal center from the left for \fB\-\-lens\-correction\fR.
+Range: 0 to 1. Default: 0.5.
+
+.TP
+.BI "\-\-lens\-cy " value
+Normalized vertical center from the top for \fB\-\-lens\-correction\fR.
+Range: 0 to 1. Default: 0.5.
+
+.TP
+.BI "\-\-lens\-k1 " value
+Quadratic radial coefficient for \fB\-\-lens\-correction\fR.
+Range: -1 to 1. Default: 0.
+
+.TP
+.BI "\-\-lens\-k2 " value
+Quartic radial coefficient for \fB\-\-lens\-correction\fR.
+Range: -1 to 1. Default: 0.
 
 .TP
 .B \-\-list\-apps
@@ -513,7 +544,7 @@ but breaks the expected behavior of alpha keys in games (typically WASD).
 
 .TP
 .B \-\-print\-fps
-Start FPS counter, to print framerate logs to the console. It can be started or stopped at any time with MOD+i.
+Print display FPS, skipped frames and average render and present time on the main thread. It can be started or stopped at any time with MOD+i.
 
 .TP
 .BI "\-\-push\-target " path
@@ -613,6 +644,26 @@ Both prefixes can be used, in that order:
 Enable "show touches" on start, restore the initial value on exit.
 
 It only shows physical touches (not clicks from scrcpy).
+
+.TP
+.B \-\-syphon
+Publish video to Syphon on macOS using Metal and Syphon.framework.
+The output includes lens correction and display orientation, independently of
+window size or visibility. Audio is not published.
+
+.TP
+.B \-\-syphon\-only
+Enable Syphon without showing the preview. Implies \fB\-\-no\-control\fR.
+Stop with Ctrl+c. Video playback must remain enabled.
+
+.TP
+.BI "\-\-syphon\-view " width:height:angle:scale
+Render a centered view in Metal with \fB\-\-syphon\-only\fR.
+Specify the view size in decoded pixels before scaling, clockwise rotation
+in integer degrees from -360 to 360, and scale 1 or 2.
+The output dimensions must each be at most 4096 pixels.
+The lens model uses the view dimensions. Rotation and cubic luma sampling
+are applied in the same pass as lens correction. Missing areas are black.
 
 .TP
 .B \-\-tcpip\fR[=[+]\fIip\fR[:\fIport\fR]]

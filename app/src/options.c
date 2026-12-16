@@ -118,6 +118,7 @@ const struct scrcpy_options scrcpy_options_default = {
     .vd_name = NULL,
     .start_app = NULL,
     .angle = NULL,
+    .lens = {.cx = 0.5, .cy = 0.5},
     .vd_destroy_content = true,
     .vd_system_decorations = true,
     .camera_torch = false,

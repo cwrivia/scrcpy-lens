@@ -24,6 +24,7 @@ struct sc_fps_counter {
     bool interrupted;
     unsigned nr_rendered;
     unsigned nr_skipped;
+    sc_tick render_time;
     sc_tick next_timestamp;
 };
 
@@ -51,7 +52,8 @@ void
 sc_fps_counter_join(struct sc_fps_counter *counter);
 
 void
-sc_fps_counter_add_rendered_frame(struct sc_fps_counter *counter);
+sc_fps_counter_add_rendered_frame(struct sc_fps_counter *counter,
+                                  sc_tick start);
 
 void
 sc_fps_counter_add_skipped_frame(struct sc_fps_counter *counter);

@@ -262,6 +262,28 @@ struct sc_port_range {
 
 #define SC_WINDOW_POSITION_UNDEFINED (-0x8000)
 
+enum sc_syphon_mode {
+    SC_SYPHON_DISABLED,
+    SC_SYPHON_PREVIEW,
+    SC_SYPHON_ONLY,
+};
+
+// Centered view in decoded pixels, before display rotation and output scaling.
+struct sc_lens_view {
+    uint16_t width;
+    uint16_t height;
+    int16_t angle;
+    uint8_t scale; // zero disables the custom view
+};
+
+struct sc_lens_options {
+    bool enabled;
+    double cx;
+    double cy;
+    double k1;
+    double k2;
+};
+
 struct scrcpy_options {
     const char *serial;
     const char *crop;
@@ -273,6 +295,7 @@ struct scrcpy_options {
     const char *audio_codec_options;
     const char *video_encoder;
     const char *audio_encoder;
+    const char *audio_output_device;
     const char *camera_id;
     const char *camera_size;
     const char *camera_ar;
@@ -300,6 +323,9 @@ struct scrcpy_options {
     uint32_t audio_bit_rate;
     const char *max_fps; // float to be parsed by the server
     const char *angle; // float to be parsed by the server
+    struct sc_lens_options lens;
+    enum sc_syphon_mode syphon;
+    struct sc_lens_view syphon_view;
     enum sc_orientation capture_orientation;
     enum sc_orientation_lock capture_orientation_lock;
     enum sc_orientation display_orientation;

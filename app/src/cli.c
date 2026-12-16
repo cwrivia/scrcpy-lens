@@ -1,6 +1,7 @@
 #include "cli.h"
 
 #include <assert.h>
+#include <errno.h>
 #include <getopt.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -67,6 +68,7 @@ enum {
     OPT_REQUIRE_AUDIO,
     OPT_AUDIO_BUFFER,
     OPT_AUDIO_OUTPUT_BUFFER,
+    OPT_AUDIO_OUTPUT_DEVICE,
     OPT_NO_VIDEO,
     OPT_NO_AUDIO_PLAYBACK,
     OPT_NO_VIDEO_PLAYBACK,
@@ -96,9 +98,17 @@ enum {
     OPT_NEW_DISPLAY,
     OPT_LIST_APPS,
     OPT_START_APP,
+    OPT_SYPHON,
+    OPT_SYPHON_ONLY,
+    OPT_SYPHON_VIEW,
     OPT_SCREEN_OFF_TIMEOUT,
     OPT_CAPTURE_ORIENTATION,
     OPT_ANGLE,
+    OPT_LENS_CORRECTION,
+    OPT_LENS_CX,
+    OPT_LENS_CY,
+    OPT_LENS_K1,
+    OPT_LENS_K2,
     OPT_NO_VD_SYSTEM_DECORATIONS,
     OPT_NO_VD_DESTROY_CONTENT,
     OPT_DISPLAY_IME_POLICY,
@@ -251,6 +261,14 @@ static const struct sc_option options[] = {
                 "milliseconds).\n"
                 "Do not change this setting unless you have a good reason.\n"
                 "Default is 10.",
+    },
+    {
+        .longopt_id = OPT_AUDIO_OUTPUT_DEVICE,
+        .longopt = "audio-output-device",
+        .argdesc = "name",
+        .text = "Play audio on the named SDL output device. Use the exact "
+                "device name, or 'default' for the system output. A missing "
+                "device will not fall back to the system speakers.",
     },
     {
         .shortopt = 'b',
@@ -496,6 +514,40 @@ static const struct sc_option options[] = {
                 "on Ctrl+v (like MOD+Shift+v).\n"
                 "This is a workaround for some devices not behaving as "
                 "expected when setting the device clipboard programmatically.",
+    },
+    {
+        .longopt_id = OPT_LENS_CORRECTION,
+        .longopt = "lens-correction",
+        .text = "Apply GPU radial lens correction to video playback only.\n"
+                "Requires --no-control. Recordings are unaffected.",
+    },
+    {
+        .longopt_id = OPT_LENS_CX,
+        .longopt = "lens-cx",
+        .argdesc = "value",
+        .text = "Normalized horizontal center from the left for --lens-correction.\n"
+                "Range: 0 to 1. Default: 0.5.",
+    },
+    {
+        .longopt_id = OPT_LENS_CY,
+        .longopt = "lens-cy",
+        .argdesc = "value",
+        .text = "Normalized vertical center from the top for --lens-correction.\n"
+                "Range: 0 to 1. Default: 0.5.",
+    },
+    {
+        .longopt_id = OPT_LENS_K1,
+        .longopt = "lens-k1",
+        .argdesc = "value",
+        .text = "Quadratic radial coefficient for --lens-correction.\n"
+                "Range: -1 to 1. Default: 0.",
+    },
+    {
+        .longopt_id = OPT_LENS_K2,
+        .longopt = "lens-k2",
+        .argdesc = "value",
+        .text = "Quartic radial coefficient for --lens-correction.\n"
+                "Range: -1 to 1. Default: 0.",
     },
     {
         .longopt_id = OPT_LIST_APPS,
@@ -782,7 +834,8 @@ static const struct sc_option options[] = {
     {
         .longopt_id = OPT_PRINT_FPS,
         .longopt = "print-fps",
-        .text = "Start FPS counter, to print framerate logs to the console. "
+        .text = "Print display FPS, skipped frames and average render and "
+                "present time on the main thread.\n"
                 "It can be started or stopped at any time with MOD+i.",
     },
     {
@@ -909,6 +962,30 @@ static const struct sc_option options[] = {
                 "on exit.\n"
                 "It only shows physical touches (not clicks from scrcpy).",
     },
+#ifdef HAVE_SYPHON
+    {
+        .longopt_id = OPT_SYPHON,
+        .longopt = "syphon",
+        .text = "Publish video to Syphon on macOS at the oriented video "
+                "resolution, independently of the preview window.\n"
+                "Requires Metal and Syphon.framework. Video only.",
+    },
+    {
+        .longopt_id = OPT_SYPHON_ONLY,
+        .longopt = "syphon-only",
+        .text = "Enable --syphon without showing a preview window.\n"
+                "Implies --no-control. Stop with Ctrl+c.",
+    },
+    {
+        .longopt_id = OPT_SYPHON_VIEW,
+        .longopt = "syphon-view",
+        .argdesc = "width:height:angle:scale",
+        .text = "Render a centered view with --syphon-only. Combine clockwise "
+                "rotation, lens correction and cubic luma sampling in Metal.\n"
+                "Use integer degrees (-360 to 360) and scale 1 or 2. "
+                "Dimensions are in decoded pixels before scaling.",
+    },
+#endif
     {
         .longopt_id = OPT_TCPIP,
         .longopt = "tcpip",
@@ -1583,6 +1660,21 @@ scrcpy_print_usage(const char *arg0) {
     for (size_t i = 0; i < ARRAY_LEN(exit_statuses); ++i) {
         print_exit_status(&exit_statuses[i], cols);
     }
+}
+
+static bool
+parse_lens_arg(const char *s, const char *name, int min, double *out) {
+    char *end;
+    errno = 0;
+    double value = strtod(s, &end);
+    // The positive range check also rejects NaN and infinities.
+    if (errno == ERANGE || end == s || *end || !(value >= min && value <= 1)) {
+        LOGE("Invalid --lens-%s value '%s' (expected %d to 1)", name, s, min);
+        return false;
+    }
+
+    *out = value;
+    return true;
 }
 
 static bool
@@ -2889,6 +2981,14 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
                     return false;
                 }
                 break;
+            case OPT_AUDIO_OUTPUT_DEVICE:
+                if (!*optarg) {
+                    LOGE("Missing audio output device name");
+                    return false;
+                }
+                opts->audio_output_device = strcmp(optarg, "default")
+                                          ? optarg : NULL;
+                break;
             case OPT_VIDEO_SOURCE:
                 if (!parse_video_source(optarg, &opts->video_source)) {
                     return false;
@@ -2957,12 +3057,62 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
             case OPT_NEW_DISPLAY:
                 opts->new_display = optarg ? optarg : "";
                 break;
+#ifdef HAVE_SYPHON
+            case OPT_SYPHON:
+                if (opts->syphon != SC_SYPHON_ONLY) {
+                    opts->syphon = SC_SYPHON_PREVIEW;
+                }
+                break;
+            case OPT_SYPHON_ONLY:
+                opts->syphon = SC_SYPHON_ONLY;
+                opts->control = false;
+                break;
+            case OPT_SYPHON_VIEW: {
+                long v[4];
+                if (sc_str_parse_integers(optarg, ':', 4, v) != 4
+                        || v[0] < 1 || v[0] > 4096 || v[1] < 1 || v[1] > 4096
+                        || v[2] < -360 || v[2] > 360
+                        || v[3] < 1 || v[3] > 2
+                        || v[0] * v[3] > 4096 || v[1] * v[3] > 4096) {
+                    LOGE("Invalid --syphon-view (expected width:height:angle:scale,"
+                         " maximum output 4096x4096)");
+                    return false;
+                }
+                opts->syphon_view = (struct sc_lens_view) {
+                    .width = v[0], .height = v[1], .angle = v[2], .scale = v[3],
+                };
+                break;
+            }
+#endif
             case OPT_START_APP:
                 opts->start_app = optarg;
                 break;
             case OPT_SCREEN_OFF_TIMEOUT:
                 if (!parse_screen_off_timeout(optarg,
                                               &opts->screen_off_timeout)) {
+                    return false;
+                }
+                break;
+            case OPT_LENS_CORRECTION:
+                opts->lens.enabled = true;
+                break;
+            case OPT_LENS_CX:
+                if (!parse_lens_arg(optarg, "cx", 0, &opts->lens.cx)) {
+                    return false;
+                }
+                break;
+            case OPT_LENS_CY:
+                if (!parse_lens_arg(optarg, "cy", 0, &opts->lens.cy)) {
+                    return false;
+                }
+                break;
+            case OPT_LENS_K1:
+                if (!parse_lens_arg(optarg, "k1", -1, &opts->lens.k1)) {
+                    return false;
+                }
+                break;
+            case OPT_LENS_K2:
+                if (!parse_lens_arg(optarg, "k2", -1, &opts->lens.k2)) {
                     return false;
                 }
                 break;
@@ -3067,6 +3217,26 @@ validate_args(struct scrcpy_cli_args *args) {
 #ifdef HAVE_V4L2
     v4l2 = !!opts->v4l2_device;
 #endif
+
+    if (opts->syphon_view.scale && opts->syphon != SC_SYPHON_ONLY) {
+        LOGE("--syphon-view requires --syphon-only");
+        return false;
+    }
+    if (opts->syphon != SC_SYPHON_DISABLED) {
+        if (!opts->window || !opts->video || !opts->video_playback || otg) {
+            LOGE("Syphon requires video playback. Use --syphon-only "
+                 "to hide the preview instead of --no-window");
+            return false;
+        }
+        if (opts->render_driver && strcmp(opts->render_driver, "metal")) {
+            LOGE("Syphon requires --render-driver=metal");
+            return false;
+        }
+        if (opts->syphon == SC_SYPHON_ONLY && opts->fullscreen) {
+            LOGE("--syphon-only is incompatible with --fullscreen");
+            return false;
+        }
+    }
 
     if (!opts->window) {
         // Without window, there cannot be any video playback
@@ -3564,6 +3734,17 @@ validate_args(struct scrcpy_cli_args *args) {
         return false;
     }
 # endif
+
+    if (opts->lens.enabled) {
+        if (opts->control) {
+            LOGE("--lens-correction requires --no-control");
+            return false;
+        }
+        if (!opts->video_playback || otg) {
+            LOGE("--lens-correction requires video playback");
+            return false;
+        }
+    }
 
     if (opts->start_fps_counter && !opts->video_playback) {
         LOGW("--print-fps has no effect without video playback");

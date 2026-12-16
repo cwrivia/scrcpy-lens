@@ -466,6 +466,11 @@ scrcpy(struct scrcpy_options *options) {
     // Set hints before starting the server thread to avoid race conditions in
     // SDL
     sc_sdl_set_hints(options->render_driver, options->disable_screensaver);
+#ifdef HAVE_SYPHON
+    if (options->syphon == SC_SYPHON_ONLY) {
+        SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
+    }
+#endif
 
     if (!sc_server_start(&s->server)) {
         goto end;
@@ -820,6 +825,10 @@ aoa_complete:
             .render_fit = options->render_fit,
             .orientation = options->display_orientation,
             .mipmaps = options->mipmaps,
+            .lens = options->lens,
+            .syphon = options->syphon,
+            .syphon_view = options->syphon_view,
+            .audio_playback = options->audio_playback,
             .hwdec_mode = options->hwdec_mode,
             .fullscreen = options->fullscreen,
             .start_fps_counter = options->start_fps_counter,
@@ -908,7 +917,8 @@ aoa_complete:
 
     if (options->audio_playback) {
         sc_audio_player_init(&s->audio_player, options->audio_buffer,
-                             options->audio_output_buffer);
+                             options->audio_output_buffer,
+                             options->audio_output_device);
         sc_frame_source_add_sink(&s->audio_decoder.frame_source,
                                  &s->audio_player.frame_sink);
     }

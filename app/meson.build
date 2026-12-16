@@ -24,6 +24,7 @@ src = [
     'src/icon.c',
     'src/input_manager.c',
     'src/keyboard_sdk.c',
+    'src/lens.c',
     'src/mouse_capture.c',
     'src/mouse_sdk.c',
     'src/opengl.c',
@@ -231,6 +232,17 @@ conf.set('HAVE_VIDEOTOOLBOX', videotoolbox_support)
 # enable HID over AOA support (linux only)
 conf.set('HAVE_USB', usb_support)
 
+syphon_support = host_machine.system() == 'darwin'
+if syphon_support
+    add_languages('objc', native: false)
+    add_project_arguments('-fobjc-arc', '-fblocks', language: 'objc')
+    src += ['src/sys/mac/syphon.m']
+    dependencies += dependency('appleframeworks', modules: [
+        'Foundation', 'AppKit', 'Metal', 'CoreVideo', 'IOSurface',
+    ])
+endif
+conf.set('HAVE_SYPHON', syphon_support)
+
 configure_file(configuration: conf, output: 'config.h')
 
 src_dir = include_directories('src')
@@ -309,6 +321,10 @@ if get_option('buildtype') == 'debug'
         ['test_device_msg_deserialize', [
             'tests/test_device_msg_deserialize.c',
             'src/device_msg.c',
+        ]],
+        ['test_lens', [
+            'tests/test_lens.c',
+            'src/lens.c',
         ]],
         ['test_orientation', [
             'tests/test_orientation.c',

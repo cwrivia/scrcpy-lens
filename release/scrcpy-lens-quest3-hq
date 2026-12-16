@@ -1,0 +1,13 @@
+#!/bin/sh
+# The native window uses the HD launcher's calibrated 16:9 crop and angle.
+# Only headless Syphon can rotate the larger unrotated frame in Metal.
+for arg do
+    if [ "$arg" = --syphon-only ]; then
+        set -- --crop=1920:1440:8:348 --angle=0 \
+            --syphon-view=1920:1080:20:2 "$@"
+        break
+    fi
+done
+
+exec "$HOME/.local/bin/scrcpy-lens-quest3-hd" \
+    --video-bit-rate=100M --no-downsize-on-error "$@"

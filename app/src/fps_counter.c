@@ -48,12 +48,10 @@ static void
 display_fps(struct sc_fps_counter *counter) {
     unsigned rendered_per_second =
         counter->nr_rendered * SC_TICK_FREQ / SC_FPS_COUNTER_INTERVAL;
-    if (counter->nr_skipped) {
-        LOGI("%u fps (+%u frames skipped)", rendered_per_second,
-                                            counter->nr_skipped);
-    } else {
-        LOGI("%u fps", rendered_per_second);
-    }
+    double ms = counter->nr_rendered
+              ? counter->render_time / (1000.0 * counter->nr_rendered) : 0;
+    LOGI("%u fps (+%u frames skipped), render + present: %.3f ms/frame",
+         rendered_per_second, counter->nr_skipped, ms);
 }
 
 // must be called with mutex locked
@@ -66,6 +64,7 @@ check_interval_expired(struct sc_fps_counter *counter, sc_tick now) {
     display_fps(counter);
     counter->nr_rendered = 0;
     counter->nr_skipped = 0;
+    counter->render_time = 0;
     // add a multiple of the interval
     uint32_t elapsed_slices =
         (now - counter->next_timestamp) / SC_FPS_COUNTER_INTERVAL + 1;
@@ -101,6 +100,7 @@ sc_fps_counter_start(struct sc_fps_counter *counter) {
     counter->next_timestamp = sc_tick_now() + SC_FPS_COUNTER_INTERVAL;
     counter->nr_rendered = 0;
     counter->nr_skipped = 0;
+    counter->render_time = 0;
     sc_mutex_unlock(&counter->mutex);
 
     set_started(counter, true);
@@ -160,14 +160,12 @@ sc_fps_counter_join(struct sc_fps_counter *counter) {
 }
 
 void
-sc_fps_counter_add_rendered_frame(struct sc_fps_counter *counter) {
-    if (!is_started(counter)) {
-        return;
-    }
-
-    sc_mutex_lock(&counter->mutex);
+sc_fps_counter_add_rendered_frame(struct sc_fps_counter *counter,
+                                  sc_tick start) {
     sc_tick now = sc_tick_now();
+    sc_mutex_lock(&counter->mutex);
     check_interval_expired(counter, now);
+    counter->render_time += now - start;
     ++counter->nr_rendered;
     sc_mutex_unlock(&counter->mutex);
 }

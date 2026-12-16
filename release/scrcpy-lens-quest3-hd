@@ -1,0 +1,38 @@
+#!/bin/sh
+prefix="$HOME/.local/opt/scrcpy-lens"
+export SCRCPY_SERVER_PATH="$prefix/share/scrcpy/scrcpy-server"
+export SCRCPY_ICON_DIR="$prefix/share/icons/hicolor/256x256/apps"
+
+# Duplicate playback so that the headset keeps playing the game locally.
+syphon=false
+audio_default=true
+for arg do
+    case "$arg" in
+        --syphon|--syphon-only) syphon=true ;;
+        --no-audio|--no-audio-playback|--audio-dup|--audio-source|--audio-source=*)
+            audio_default=false ;;
+    esac
+done
+if [ "$syphon" = true ]; then
+    # Send the copy to the local loopback device. An explicit later
+    # --audio-output-device=default restores playback through macOS.
+    set -- "--audio-output-device=Virtual Desktop Speakers" "$@"
+    if [ "$audio_default" = true ]; then
+        set -- --audio-dup "$@"
+    fi
+else
+    # Preserve the original video-only window capture preset.
+    set -- --always-on-top "$@"
+    if [ "$audio_default" = true ]; then
+        set -- --no-audio "$@"
+    fi
+fi
+
+exec "$prefix/Scrcpy Lens.app/Contents/MacOS/Scrcpy Lens" --no-control \
+    --window-title="Quest 3 - Scrcpy Lens" \
+    --display-id=0 --crop=1920:1080:8:528 --angle=20 \
+    --video-codec=h265 --video-bit-rate=50M --max-fps=60 \
+    --lens-correction --lens-cx=0.56536 --lens-cy=0.54676 \
+    --lens-k1=-0.21811224 --lens-k2=0.03294526 \
+    --window-width=1920 --window-height=1080 \
+    --print-fps "$@"

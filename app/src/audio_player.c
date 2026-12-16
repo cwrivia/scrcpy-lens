@@ -1,5 +1,7 @@
 #include "audio_player.h"
 
+#include <string.h>
+
 #include "util/log.h"
 #include "util/memory.h"
 #include "SDL3/SDL_hints.h"
@@ -47,6 +49,39 @@ sc_audio_player_frame_sink_push(struct sc_frame_sink *sink,
     return ok ? SC_SINK_OK : SC_SINK_KO;
 }
 
+static SDL_AudioDeviceID
+find_output_device(const char *name) {
+    if (!name) {
+        return SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    }
+
+    int count;
+    SDL_AudioDeviceID *devices = SDL_GetAudioPlaybackDevices(&count);
+    if (!devices) {
+        LOGE("Could not enumerate audio outputs: %s", SDL_GetError());
+        return 0;
+    }
+    SDL_AudioDeviceID id = 0;
+    for (int i = 0; i < count; ++i) {
+        const char *candidate = SDL_GetAudioDeviceName(devices[i]);
+        if (candidate && !strcmp(candidate, name)) {
+            id = devices[i];
+            break;
+        }
+    }
+    if (!id) {
+        LOGE("Audio output device not found: %s", name);
+        for (int i = 0; i < count; ++i) {
+            const char *candidate = SDL_GetAudioDeviceName(devices[i]);
+            if (candidate) {
+                LOGI("Available audio output: %s", candidate);
+            }
+        }
+    }
+    SDL_free(devices);
+    return id;
+}
+
 static bool
 sc_audio_player_frame_sink_open(struct sc_frame_sink *sink,
                                 const AVCodecContext *ctx,
@@ -54,6 +89,11 @@ sc_audio_player_frame_sink_open(struct sc_frame_sink *sink,
     (void) session;
 
     struct sc_audio_player *ap = DOWNCAST(sink);
+
+    SDL_AudioDeviceID output = find_output_device(ap->output_device);
+    if (!output) {
+        return false;
+    }
 
     assert(ctx->ch_layout.nb_channels > 0 && ctx->ch_layout.nb_channels < 256);
     uint8_t nb_channels = ctx->ch_layout.nb_channels;
@@ -103,8 +143,7 @@ sc_audio_player_frame_sink_open(struct sc_frame_sink *sink,
         .channels = nb_channels,
     };
 
-    ap->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
-                                           &spec,
+    ap->stream = SDL_OpenAudioDeviceStream(output, &spec,
                                            sc_audio_player_stream_callback, ap);
     if (!ap->stream) {
         LOGE("Could not open audio device: %s", SDL_GetError());
@@ -115,6 +154,9 @@ sc_audio_player_frame_sink_open(struct sc_frame_sink *sink,
 
     ap->device = SDL_GetAudioStreamDevice(ap->stream);
     assert(ap->device);
+    if (ap->output_device) {
+        LOGI("Audio output: %s", ap->output_device);
+    }
 
     ok = SDL_ResumeAudioDevice(ap->device);
     if (!ok) {
@@ -146,9 +188,10 @@ sc_audio_player_frame_sink_close(struct sc_frame_sink *sink) {
 
 void
 sc_audio_player_init(struct sc_audio_player *ap, sc_tick target_buffering,
-                     sc_tick output_buffer_duration) {
+                     sc_tick output_buffer_duration, const char *output_device) {
     ap->target_buffering_delay = target_buffering;
     ap->output_buffer_duration = output_buffer_duration;
+    ap->output_device = output_device;
 
     static const struct sc_frame_sink_ops ops = {
         .open = sc_audio_player_frame_sink_open,

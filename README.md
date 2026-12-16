@@ -1,7 +1,71 @@
-> [!WARNING]
-> **This GitHub repo (<https://github.com/Genymobile/scrcpy>) is the only official
-source for the project. Do not download releases from random websites, even if
-their name contains `scrcpy`.**
+# Scrcpy Lens · Meta Quest 3 投屏与 OBS 录制
+
+Scrcpy Lens 基于 [Genymobile/scrcpy v5.1](https://github.com/Genymobile/scrcpy/tree/v5.1)
+开发，针对 Quest 3 单眼投屏时画面边缘弯曲、OBS 窗口采集受窗口大小影响，
+以及录制时 Mac 重复播放头显声音的问题做了改进。项目沿用
+[Apache 2.0 许可证](LICENSE)，由本仓库独立维护。
+
+## 主要改进
+
+- **VR 畸变校正**。客户端通过 GPU 实时校正径向畸变。Quest 3 预设包含单眼裁剪、
+  20° 旋转、光心和畸变系数。游戏和系统菜单中的直线更自然，无需启动 FFplay。
+  头显透视重建导致的局部变形仍可能出现。
+- **OBS 视频**。macOS 通过 Metal 和 Syphon 把校正后的画面直接送给 OBS。
+  录制时可以隐藏预览窗口，也可以保留窗口做现场展示。调整预览大小不会改变视频源分辨率。
+- **OBS 音频**。头显继续播放游戏声音，scrcpy 将另一份音频送入指定的虚拟音频设备。
+  OBS 单独采集该设备，Mac 扬声器无需播放游戏声音。
+
+## 在 macOS 上开始使用
+
+按[编译与安装指南](doc/lens-correction.md#build-and-install-on-apple-silicon)
+从本仓库构建客户端并安装两个启动脚本。使用已开启开发者模式的 Quest 3，
+通过 USB 连接 Mac，在头显中允许调试，用 `adb devices` 确认设备状态为 `device`。
+使用 OBS 时，请将 OBS Studio 安装到 `/Applications`，并准备一个虚拟音频回环设备。
+
+| 用途 | 启动命令 | 视频输出 |
+| --- | --- | --- |
+| 现场展示 | `scrcpy-lens-quest3-hq` | 1080p 原生窗口，默认仅头显发声 |
+| 展示并录制 | `scrcpy-lens-quest3-hq --syphon` | 原生窗口和 1080p Syphon |
+| 仅向 OBS 输出 | `scrcpy-lens-quest3-hq --syphon-only` | 3840×2160 Syphon，无预览窗口 |
+| 降低带宽占用 | `scrcpy-lens-quest3-hd --syphon-only` | 1920×1080 Syphon，无预览窗口 |
+
+HQ 和 HD 分别请求 100 Mbps 和 50 Mbps 的 H.265 视频，帧率上限为 60 FPS。
+HQ 的 4K 输出由 Mac 对 1920×1440 的单眼输入进行旋转、校正和放大得到。
+使用 `--record` 会保存校正前的编码流，需要校正后的成片请用 OBS 录制。
+
+### 在 OBS 中接收视频和音频
+
+1. 启动带 `--syphon` 或 `--syphon-only` 的命令。在 OBS 场景中添加
+   **Syphon 客户端**，选择 **[Scrcpy Lens] Scrcpy Lens**，按需要调整画布和输出分辨率。
+2. Syphon 仅传输视频。在同一场景添加 **音频输入采集**，选择 **Virtual Desktop Speakers**，
+   关闭该来源的音频监听。若使用其他回环设备，在启动命令后追加
+   `--audio-output-device="设备名称"`，并在 OBS 中选择对应输入。
+   仅需视频时追加 `--no-audio`。部分应用会限制音频采集。
+3. 观察预览和音频电平，确认后在 OBS 中开始录制或直播。按 `Ctrl+C` 停止投屏。
+   若重启后预览停在上一帧，打开原 Syphon 来源设置，先选空白项，再选在线的
+   **Scrcpy Lens**，即可保留已有的裁剪和布局。
+
+### 无线投屏
+
+在可信的同一局域网内，首次连接时保留 USB 线，运行
+`scrcpy-lens-quest3-hq --tcpip`，无线画面正常后即可拔线。
+USB 与 Wi-Fi 同时在线时，用 `-e` 选择无线设备，用 `-d` 选择 USB 设备。
+例如，已建立无线 ADB 连接后，可降低码率向 OBS 输出。
+
+```bash
+scrcpy-lens-quest3-hq -e --syphon-only --video-bit-rate=60M
+```
+
+更多细节见[镜头校正与 OBS 配置](doc/lens-correction.md)和[无线连接指南](doc/connection.md#tcpip-wireless)。
+
+---
+
+下方保留上游 scrcpy 的通用说明。上游发行包不包含本仓库新增的 Quest 预设和 Syphon 功能。
+
+> [!NOTE]
+> Scrcpy Lens is an independent fork of [Genymobile/scrcpy v5.1](https://github.com/Genymobile/scrcpy).
+> Build this fork for [Quest lens correction, macOS Syphon video and OBS audio routing](doc/lens-correction.md).
+> The original scrcpy documentation follows.
 
 # scrcpy (v5.1)
 

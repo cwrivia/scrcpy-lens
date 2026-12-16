@@ -16,6 +16,7 @@
 #include "fps_counter.h"
 #include "frame_buffer.h"
 #include "input_manager.h"
+#include "lens.h"
 #include "mouse_capture.h"
 #include "options.h"
 #include "texture.h"
@@ -49,6 +50,11 @@ struct sc_screen {
     } bg;
 
     struct sc_texture tex;
+    struct sc_lens lens;
+#ifdef HAVE_SYPHON
+    struct sc_syphon *syphon;
+    bool syphon_only;
+#endif
     struct sc_input_manager im;
     struct sc_mouse_capture mc; // only used in mouse relative mode
     struct sc_fps_counter fps_counter;
@@ -146,6 +152,10 @@ struct sc_screen_params {
     enum sc_render_fit render_fit;
     enum sc_orientation orientation;
     bool mipmaps;
+    struct sc_lens_options lens;
+    enum sc_syphon_mode syphon;
+    struct sc_lens_view syphon_view;
+    bool audio_playback;
 
     enum sc_hwdec_mode hwdec_mode;
 

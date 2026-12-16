@@ -9,6 +9,9 @@
 #include "options.h"
 #include "util/log.h"
 #include "util/sdl.h"
+#ifdef HAVE_SYPHON
+# include "sys/mac/syphon.h"
+#endif
 
 #define DISPLAY_MARGINS 96
 
@@ -276,12 +279,47 @@ sc_screen_update_content_rect(struct sc_screen *screen) {
                          &screen->rect);
 }
 
+static bool
+sc_screen_render_lens(struct sc_screen *screen, SDL_Texture *texture,
+                      SDL_FRect rect) {
+    struct sc_lens *lens = &screen->lens;
+    struct sc_size frame = sc_texture_get_frame_size(&screen->tex);
+    // Match the pixel alignment of the unrotated destination rectangle.
+    float offset = sc_orientation_is_swap(screen->orientation)
+                 ? (rect.w - rect.h) / 2.f : 0;
+    rect.x = (int32_t) (rect.x + offset) - offset;
+    rect.y = (int32_t) (rect.y - offset) + offset;
+    if (!sc_lens_update(lens, frame, rect, screen->orientation)) {
+        return false;
+    }
+
+    SDL_Renderer *renderer = screen->renderer;
+    if (screen->bg.r || screen->bg.g || screen->bg.b) {
+        // Keep the configured color outside the video rectangle only.
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        if (!SDL_RenderFillRect(renderer, &rect)) {
+            return false;
+        }
+    }
+
+    return SDL_RenderGeometry(renderer, texture, lens->vertices.data,
+                              lens->vertices.size, lens->indices.data,
+                              lens->indices.size);
+}
+
 // render the texture to the renderer
 //
 // Set the update_content_rect flag if the window or content size may have
 // changed, so that the content rectangle is recomputed
 static void
 sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
+#ifdef HAVE_SYPHON
+    if (screen->syphon_only || (screen->syphon
+            && (SDL_GetWindowFlags(screen->window)
+                & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)))) {
+        return;
+    }
+#endif
     assert(screen->window_shown);
 
     if (update_content_rect) {
@@ -315,7 +353,9 @@ sc_screen_render(struct sc_screen *screen, bool update_content_rect) {
     }
 
     bool ok = false;
-    if (orientation == SC_ORIENTATION_0) {
+    if (screen->lens.options.enabled && !screen->is_icon_active) {
+        ok = sc_screen_render_lens(screen, texture, geometry);
+    } else if (orientation == SC_ORIENTATION_0) {
         // always align to a physical pixel
         geometry.x = (int32_t) geometry.x;
         geometry.y = (int32_t) geometry.y;
@@ -663,12 +703,38 @@ sc_screen_init(struct sc_screen *screen,
     }
 #endif
 
+    screen->lens = (struct sc_lens) {.options = params->lens};
+    if (!params->lens.k1 && !params->lens.k2) {
+        // The identity transform needs no mesh.
+        screen->lens.options.enabled = false;
+    }
+    if (screen->lens.options.enabled) {
+        const char *name = SDL_GetRendererName(screen->renderer);
+        if (!name || !strcmp(name, "software")) {
+            LOGE("--lens-correction requires a GPU renderer");
+            goto error_destroy_renderer;
+        }
+    }
+
     bool mipmaps = params->video && params->mipmaps;
     ok = sc_texture_init(&screen->tex, screen->renderer, mipmaps,
                          params->hwdec_mode);
     if (!ok) {
         goto error_destroy_renderer;
     }
+
+#ifdef HAVE_SYPHON
+    screen->syphon = NULL;
+    screen->syphon_only = params->syphon == SC_SYPHON_ONLY;
+    if (params->syphon != SC_SYPHON_DISABLED) {
+        bool background_audio = screen->syphon_only && params->audio_playback;
+        screen->syphon = sc_syphon_create(screen->renderer, &params->lens,
+                                          params->syphon_view, background_audio);
+        if (!screen->syphon) {
+            goto error_destroy_texture;
+        }
+    }
+#endif
 
     if (params->text_input) {
         assert(params->kp && params->kp->ops->process_text);
@@ -772,6 +838,9 @@ sc_screen_init(struct sc_screen *screen,
     return true;
 
 error_destroy_texture:
+#ifdef HAVE_SYPHON
+    sc_syphon_destroy(screen->syphon);
+#endif
     sc_texture_destroy(&screen->tex);
 error_destroy_renderer:
 #ifdef SC_DISPLAY_FORCE_OPENGL_CORE_PROFILE
@@ -870,6 +939,10 @@ sc_screen_destroy(struct sc_screen *screen) {
     if (screen->disconnect_started) {
         sc_disconnect_destroy(&screen->disconnect);
     }
+#ifdef HAVE_SYPHON
+    sc_syphon_destroy(screen->syphon);
+#endif
+    sc_lens_destroy(&screen->lens);
     sc_texture_destroy(&screen->tex);
     av_frame_free(&screen->frame);
     if (screen->resume_frame) {
@@ -984,10 +1057,6 @@ sc_screen_set_orientation(struct sc_screen *screen,
 static bool
 sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
     assert(screen->video);
-    assert(screen->window_shown);
-
-    sc_fps_counter_add_rendered_frame(&screen->fps_counter);
-
     AVFrame *frame = screen->frame;
     struct sc_size new_frame_size = {frame->width, frame->height};
 
@@ -1010,9 +1079,29 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
             sc_screen_track_resize(screen, new_content_size);
         }
 
+#ifdef HAVE_SYPHON
+        if (screen->syphon_only) {
+            can_resize = false;
+        }
+#endif
         set_content_size(screen, new_content_size, can_resize);
         sc_screen_update_content_rect(screen);
     }
+
+#ifdef HAVE_SYPHON
+    if (screen->syphon) {
+        bool measure = screen->syphon_only ? screen->req.start_fps_counter
+            : sc_fps_counter_is_started(&screen->fps_counter);
+        if (!sc_syphon_publish(screen->syphon, frame, screen->orientation,
+                               measure)) {
+            return false;
+        }
+        if (screen->syphon_only) {
+            return true;
+        }
+    }
+#endif
+    assert(screen->window_shown);
 
     bool ok = sc_texture_prepare(&screen->tex, frame);
     if (!ok) {
@@ -1030,7 +1119,12 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
         return true;
     }
 
+    bool measure = sc_fps_counter_is_started(&screen->fps_counter);
+    sc_tick start = measure ? sc_tick_now() : 0;
     sc_screen_render(screen, false);
+    if (measure) {
+        sc_fps_counter_add_rendered_frame(&screen->fps_counter, start);
+    }
     return true;
 }
 
@@ -1230,6 +1324,12 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
             free(size);
             screen->content_size = get_oriented_size(screen->frame_size,
                                                      screen->orientation);
+#ifdef HAVE_SYPHON
+            if (screen->syphon_only) {
+                // Only the Syphon GPU completion counter is relevant here.
+                return true;
+            }
+#endif
             sc_screen_show_initial_window(screen);
 
             if (sc_screen_is_relative_mode(screen)) {
